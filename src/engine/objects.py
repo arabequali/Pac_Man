@@ -26,7 +26,10 @@ class ObjectSet:
         taken = {spawn, *corners}
 
         self.pacman: Pacman = Pacman(spawn[0], spawn[1])
-        self.ghosts: list[Ghost] = [Ghost(corner[0], corner[1], list(GhostColor)[i]) for i, corner in enumerate(corners)]
+        self.ghosts: list[Ghost] = [
+            Ghost(x, y, color, corner=(x, y), index=i)
+            for i, ((x, y), color) in enumerate(zip(corners, GhostColor))
+        ]
         self.super_pacgums: list[SuperPacGum] = [
             SuperPacGum(x, y) for x, y in corners
         ]
@@ -128,82 +131,74 @@ class Moving(Objects):
         self.state = state
 
 
+DELTAS: dict[Direction, tuple[int, int]] = {
+    Direction.NORTH: (0, -1),   # y grows downward
+    Direction.EAST:  (1, 0),
+    Direction.SOUTH: (0, 1),
+    Direction.WEST:  (-1, 0),
+}
+
+
+OPPOSITE: dict[Direction, Direction] = {
+    Direction.NORTH: Direction.SOUTH,
+    Direction.SOUTH: Direction.NORTH,
+    Direction.EAST: Direction.WEST,
+    Direction.WEST: Direction.EAST,
+}
+
 class Ghost(Moving):
 
-    def __init__(self, x: int, y: int, color: GhostColor) -> None:
+    def __init__(self, x: int, y: int, color: GhostColor,
+                 corner: tuple[int, int], index: int) -> None:
         super().__init__(x, y, GhostLook.NORMAL)
         self.color = color
-        self.eaten_timer = None
+        self.eaten_timer: float | None = None
+        self.corner = corner          # coin où il fuit quand il a peur
+        self.index = index            # 0, 1, 2, 3 : sa "personnalité"
+        self.last_dir: Direction | None = None
 
-    def routine(self, pac, maze: Maze):
-        prio : list[int] = []
+    def target(self, pac: "Pacman") -> tuple[int, int]:
+        if self.state == GhostLook.EDIBLE:
+            return self.corner                      # chacun son coin
+        dist = abs(self.x - pac.x) + abs(self.y - pac.y)
+        if self.index == 0:                         # chasse directe
+            return pac.x, pac.y
+        if self.index == 1:                         # vise devant Pac-Man
+            dx, dy = DELTAS.get(pac.direction, (0, 0))   # adapte au nom de ton attribut
+            return pac.x + 4 * dx, pac.y + 4 * dy
+        if self.index == 2:                         # vise derrière Pac-Man
+            dx, dy = DELTAS.get(pac.direction, (0, 0))
+            return pac.x - 4 * dx, pac.y - 4 * dy
+        # index 3 : chasse de loin, retourne à son coin quand il est proche
+        return (pac.x, pac.y) if dist > 8 else self.corner
+
+    def routine(self, pac: "Pacman", maze: Maze) -> None:
         self.previous_x = self.x
         self.previous_y = self.y
-        if self.state == GhostLook.NORMAL:
-            prio = self.routineBase(pac)
-        elif self.state == GhostLook.EDIBLE:
-            prio = self.routineScared(pac)
-        match prio:
-            case [0, 0, 0]:
-                prio = [1, 2, 0, 3]
-            case [0, 0, 1]:
-                prio = [3, 2, 0, 1]
-            case [0, 1, 0]:
-                prio = [1, 0, 2, 3]
-            case [0, 1, 1]:
-                prio = [3, 0, 2, 1]
-            case [1, 0, 0]:
-                prio = [2, 1, 3, 0]
-            case [1, 0, 1]:
-                prio = [2, 3, 1, 0]
-            case [1, 1, 0]:
-                prio = [0, 1, 3, 2]
-            case [1, 1, 1]:
-                prio = [0, 3, 1, 2]
-        for i in prio:
-            if i == 0:
-                next_dir = Direction.NORTH
-            elif i == 1:
-                next_dir = Direction.EAST
-            elif i == 2:
-                next_dir = Direction.SOUTH
-            elif i == 3:
-                next_dir = Direction.WEST
-            if maze.can_move(self.x, self.y, next_dir):
-                self.move(next_dir, 1)
-                break
 
-    def routineBase(self, pac) -> list[int]:
-        prio : list[int] = []
-        if abs(self.x - pac.x) < abs(self.y - pac.y):
-            prio.append(0)
-        else:
-            prio.append(1)
-        if self.x < pac.x:
-            prio.append(0)
-        else:
-            prio.append(1)
-        if self.y < pac.y:
-            prio.append(0)
-        else:
-            prio.append(1)
-        return(prio)
+        if self.state == GhostLook.EATEN:
+            return
 
-    def routineScared(self, pac) -> list[int]:
-        prio : list[int] = []
-        if abs(self.x - pac.x) < abs(self.y - pac.y):
-            prio.append(0)
-        else:
-            prio.append(1)
-        if self.x < pac.x:
-            prio.append(1)
-        else:
-            prio.append(0)
-        if self.y < pac.y:
-            prio.append(1)
-        else:
-            prio.append(0)
-        return(prio)
+        options = [d for d in DELTAS if maze.can_move(self.x, self.y, d)]
+        if not options:
+            return
+
+        # Pas de demi-tour, sauf si c'est la seule issue
+        if self.last_dir is not None:
+            forward = [d for d in options if d != OPPOSITE[self.last_dir]]
+            if forward:
+                options = forward
+
+        tx, ty = self.target(pac)
+
+        def distance_after(d: Direction) -> int:
+            dx, dy = DELTAS[d]
+            return abs(self.x + dx - tx) + abs(self.y + dy - ty)
+
+        best = min(options, key=distance_after)     # toujours min : la cible change, pas la règle
+        self.last_dir = best
+        self.move(best, 1)
+
 
 class Pacman(Moving):
 
@@ -232,6 +227,7 @@ class Pacman(Moving):
 
         if direction:
             self.new_direction = direction
+
         if maze.can_move(self.x, self.y, self.new_direction):
             self.move(self.new_direction, cell_size)
             if [self.x, self.y] not in self.visited:

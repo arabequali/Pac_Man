@@ -15,7 +15,7 @@ from src.engine.objects import ObjectSet, GhostLook
 from src.scores.highscores import HighscoreManager
 
 
-MOVE_INTERVAL = 0.15
+MOVE_INTERVAL = 0.25
 
 
 class Screen(ABC):
