@@ -250,7 +250,7 @@ class GameScreen(Screen):
         self._config = config
         self._game_engine = game_engine
         self.maze_layout = maze_layout
-        self.sprite_set = sprite_set
+        self.sprite_set = sprite_set        
         self.current_action = None
         self.next_direction = None
         self.timer = 0.0
@@ -264,6 +264,7 @@ class GameScreen(Screen):
          self.sprite_set = sprite_set
 
     def set_config(self, config: Config) -> None:
+
         self._config = config
 
     def handle_actions(self, action: Any) -> str | None:
@@ -277,6 +278,9 @@ class GameScreen(Screen):
             "KEYDOWN_DOWN": Direction.SOUTH,
             "KEYDOWN_LEFT": Direction.WEST,
         }
+
+        if action == "KEYDOWN_N":
+            self.current_action = action
 
         if action in directions:
             self.next_direction = directions[action]
@@ -301,16 +305,12 @@ class GameScreen(Screen):
         if self.timer >= MOVE_INTERVAL:
             self.timer -= MOVE_INTERVAL
 
-            if self.current_action == "KEYDOWN_N" and self._config.cheat_mode:
-                for row in range(len(self._game_engine.current_level.visited)):
-                      for cell in range(len(self._game_engine.current_level.visited[0])):
-                           self._game_engine.current_level.visited[row][cell] = True
-
-            if self._game_engine.current_level.all_visited():
+            if self._game_engine.current_level.all_visited() or self.current_action == "KEYDOWN_N":
                  if self._game_engine.level_number == 10:
                       return "win"
                  self._game_engine.level_number += 1
                  self._game_engine.next_level(self._config)
+                 self.current_action = None
                  return "level"
 
             if self._game_engine.object_set.pacman.state != "dead":
@@ -359,7 +359,8 @@ class GameScreen(Screen):
         graphics.draw_string(width_offset + 2 * score_size_x + 2 * level_size_x, height_offset // 2, timer_str, 30, white)
         graphics.draw_string(width_offset + 2 * score_size_x + 2 * level_size_x + 2 * timer_size_x, height_offset // 2, lives_str, 30, white)
 
-        graphics.draw_string(width_offset, graphics.window.get_size()[1] - height_offset // 2, "Cheat commands: Next Level - N", 30, (255, 255, 255))
+        if self._config.cheat_mode:
+            graphics.draw_string(width_offset, graphics.window.get_size()[1] - height_offset // 2, "Cheat commands: Next Level - N", 30, (255, 255, 255))
 
         #  Drawing PacGums
         for pacgum in object_set.pacgums:
@@ -463,7 +464,8 @@ class GameScreen(Screen):
         graphics.draw_string(width_offset + 2 * score_size_x + 2 * level_size_x, height_offset // 2, timer_str, 30, white)
         graphics.draw_string(width_offset + 2 * score_size_x + 2 * level_size_x + 2 * timer_size_x, height_offset // 2, lives_str, 30, white)
 
-        graphics.draw_string(width_offset, graphics.window.get_size()[1] - height_offset // 2, "Cheat commands: Next Level - N", 30, (255, 255, 255))
+        if self._config.cheat_mode:
+            graphics.draw_string(width_offset, graphics.window.get_size()[1] - height_offset // 2, "Cheat commands: Next Level - N", 30, (255, 255, 255))
 
         #  Drawing PacGums
         for pacgum in object_set.pacgums:
