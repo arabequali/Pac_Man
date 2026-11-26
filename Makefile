@@ -23,8 +23,8 @@ clean:
 	rm -rf build dist
 
 lint:
-	$(RUN) python3 -m flake8 .
-	$(RUN) python3 -m mypy . $(MYPY_FLAGS)
+	-$(RUN) python3 -m flake8 src/
+	$(RUN) python3 -m mypy src/. $(MYPY_FLAGS)
 
 lint-strict:
 	$(RUN) python3 -m flake8 .

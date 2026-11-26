@@ -2,7 +2,7 @@ from src.ui.graphics import Graphics
 
 
 class MazeLayout:
-    """The class that contains the maze layout informations (maze size, cell size, etc.)"""
+    """The class that contains the maze layout informations"""
 
     def __init__(
             self,
@@ -37,17 +37,26 @@ class MazeLayout:
 
         for row in range(len(maze)):
             for cell in range(len(maze)):
-                graphics.draw_cell(maze_image, maze[row][cell], cell_size, cell * self.cell_size, row * self.cell_size)
+                graphics.draw_cell(
+                        maze_image,
+                        maze[row][cell],
+                        cell_size,
+                        cell * self.cell_size,
+                        row * self.cell_size
+                )
 
         return maze_image
 
     def convert_maze_coordinates(self, x: int, y: int) -> tuple[int]:
 
-        return ((self.width_offset // 2 + self.cell_size * x), (self.height_offset // 2 + self.cell_size * y))
+        return (
+                (self.width_offset // 2 + self.cell_size * x),
+                (self.height_offset // 2 + self.cell_size * y)
+        )
 
 
 class Renderer:
-    """The class that handles the rendering of the application (calculate sizes)."""
+    """The class that handles the rendering of the application."""
 
     def __init__(self, graphics: Graphics) -> None:
         self._graphics = graphics
@@ -60,9 +69,8 @@ class Renderer:
             self,
             maze_width: int,
             maze_height: int
-        ) -> int:
-        """Calculate the size of each cell in the maze based on the window size and maze dimensions.
-        It takes the smallest size between the width and height of the calculated cell size to ensure that the cells remains squares."""
+    ) -> int:
+        """Calculate the size of a cell in the final window."""
 
         window_width, window_height = self.graphics.get_window_size()
         cell_width = (window_width - window_width // 10) // maze_width
@@ -76,8 +84,7 @@ class Renderer:
             maze_width: int,
             maze_height: int
     ) -> int:
-        """Calculate the size of the maze based on the window size and maze dimensions.
-        It takes the minimum between width and height to ensure the maze remains a square."""
+        """Calculate the size of the maze."""
 
         maze_width_px = cell_size * maze_width
         maze_height_px = cell_size * maze_height
@@ -93,10 +100,22 @@ class Renderer:
             maze_size: tuple[int],
             game_engine
     ) -> MazeLayout:
-        """Return the class MazeLayout by rendering the maze size, cell size and offset size"""
+        """Return the class MazeLayout initialized base on game_engine."""
 
         maze_width, maze_height = maze_size
         cell_size = self.calculate_cell_size(maze_width, maze_height)
-        maze_size = self.calculate_maze_size(cell_size, maze_width, maze_height)
+        maze_size = self.calculate_maze_size(
+                cell_size, maze_width, maze_height
+        )
         offsets = self.calculate_offsets_size()
-        return MazeLayout(self.calculate_maze_size(cell_size, maze_width, maze_height), cell_size, offsets[0], offsets[1], self.graphics, game_engine)
+        return MazeLayout(
+                maze_size,
+                cell_size,
+                offsets[0], offsets[1],
+                self.graphics,
+                game_engine
+        )
+        #  MazeLayout(
+        #      maze_size, cell_size, width_offset, height_offset,
+        #      graphics, game_engine
+        #  )

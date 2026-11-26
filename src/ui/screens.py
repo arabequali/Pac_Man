@@ -16,6 +16,7 @@ from src.scores.highscores import HighscoreManager
 
 
 MOVE_INTERVAL = 0.25
+white = (255, 255, 255)
 
 
 class Screen(ABC):
@@ -437,7 +438,7 @@ class GameScreen(Screen):
               graphics: Graphics
     ) -> None:
         """Draw the whole game."""
-         
+
         object_set = self._game_engine.object_set
 
         #  Drawing the maze
@@ -459,142 +460,236 @@ class GameScreen(Screen):
 
         lives_str = f"Lives: {self._game_engine.current_level.lives}"
 
-        graphics.draw_string(width_offset, height_offset // 2, f"Score: {self._game_engine.current_level.score}", 30, white)
-        graphics.draw_string(width_offset + 2 * score_size_x, height_offset // 2, level_str, 30, white)
-        graphics.draw_string(width_offset + 2 * score_size_x + 2 * level_size_x, height_offset // 2, timer_str, 30, white)
-        graphics.draw_string(width_offset + 2 * score_size_x + 2 * level_size_x + 2 * timer_size_x, height_offset // 2, lives_str, 30, white)
+        graphics.draw_string(
+                width_offset,
+                height_offset // 2,
+                f"Score: {self._game_engine.current_level.score}",
+                30,
+                white
+        )
+        graphics.draw_string(
+                width_offset
+                + 2 * score_size_x, height_offset // 2,
+                level_str,
+                30,
+                white)
+        graphics.draw_string(
+                width_offset
+                + 2 * score_size_x
+                + 2 * level_size_x,
+                height_offset // 2,
+                timer_str,
+                30,
+                white
+        )
+        graphics.draw_string(
+                width_offset
+                + 2 * score_size_x
+                + 2 * level_size_x
+                + 2 * timer_size_x,
+                height_offset // 2,
+                lives_str,
+                30,
+                white)
 
         if self._config.cheat_mode:
-            graphics.draw_string(width_offset, graphics.window.get_size()[1] - height_offset // 2, "Cheat commands: Next Level - N", 30, (255, 255, 255))
+            graphics.draw_string(
+                    width_offset,
+                    graphics.window.get_size()[1] - height_offset // 2,
+                    "Cheat commands: Next Level - N",
+                    30,
+                    white)
 
+        visited_grid = self._game_engine.current_level.visited
+        maze_coord_func = self.maze_layout.convert_maze_coordinates
         #  Drawing PacGums
         for pacgum in object_set.pacgums:
-                pacgum_pos_x, pacgum_pos_y = self.maze_layout.convert_maze_coordinates(pacgum.x, pacgum.y)
-                if not self._game_engine.current_level.visited[pacgum.y][pacgum.x]:
-                    graphics.put_image(self.sprite_set.pacgum, pacgum_pos_x, pacgum_pos_y)
+            pacgum_pos_x, pacgum_pos_y = maze_coord_func(pacgum.x, pacgum.y)
+            if not visited_grid[pacgum.y][pacgum.x]:
+                graphics.put_image(
+                        self.sprite_set.pacgum, pacgum_pos_x, pacgum_pos_y
+                )
 
         #  Drawing Super Pacgums
         for super_pacgum in object_set.super_pacgums:
-            s_pacgum_x, s_pacgum_y = self.maze_layout.convert_maze_coordinates(super_pacgum.x, super_pacgum.y)
-            if not self._game_engine.current_level.visited[super_pacgum.y][super_pacgum.x]:
-                graphics.put_image(self.sprite_set.super_pacgum, s_pacgum_x, s_pacgum_y)
+            s_pacgum_x, s_pacgum_y = self.maze_layout.convert_maze_coordinates(
+                    super_pacgum.x, super_pacgum.y
+            )
+            if not visited_grid[super_pacgum.y][super_pacgum.x]:
+                graphics.put_image(
+                        self.sprite_set.super_pacgum,
+                        s_pacgum_x, s_pacgum_y
+                )
 
     def on_enter(
             self,
-        ) -> None:
-        pass  #  Initialize game state when entering the game screen
+    ) -> None:
+        pass  # Initialize game state when entering the game screen
 
 
 class WinScreen(Screen):
 
-     def __init__(
+    def __init__(
                self,
                score: int,
                highscore_manager: HighscoreManager
      ) -> None:
 
-          self.score = score
-          self.highscore_manager = highscore_manager
-          self.current_action = None
-          self.string_buffer: str = ""
+        self.score = score
+        self.highscore_manager = highscore_manager
+        self.current_action = None
+        self.string_buffer: str = ""
 
-     def handle_actions(self, action: Any) -> str | None:
+    def handle_actions(self, action: Any) -> str | None:
 
         if action == "KEYDOWN_ESCAPE":
-           return "main_menu"
-        elif action == "KEYDOWN_RETURN" and self.highscore_manager.qualifies(self.score) and len(self.string_buffer):
-             self.highscore_manager.add(self.string_buffer, self.score)
-             return "main_menu"
+            return "main_menu"
+        elif (
+                action == "KEYDOWN_RETURN"
+                and self.highscore_manager.qualifies(self.score)
+                and len(self.string_buffer)
+        ):
+            self.highscore_manager.add(self.string_buffer, self.score)
+            return "main_menu"
         elif action == "KEYDOWN_BACKSPACE":
             self.string_buffer = self.string_buffer[:-1]
         elif action.startswith("KEYDOWN_") and len(self.string_buffer) <= 10:
-             self.typing_name(action)
+            self.typing_name(action)
 
-     def typing_name(self, action: Any) -> None:
+    def typing_name(self, action: Any) -> None:
 
-          if action == "KEYDOWN_SPACE":
-               self.string_buffer += " "
-               return
-          letter_pressed = str(action).replace("KEYDOWN_", "")
-          if len(letter_pressed) == 1:
-              self.string_buffer += letter_pressed
+        if action == "KEYDOWN_SPACE":
+            self.string_buffer += " "
+            return
+        letter_pressed = str(action).replace("KEYDOWN_", "")
+        if len(letter_pressed) == 1:
+            self.string_buffer += letter_pressed
 
-     def update(self, time_elapsed: float) -> None:
-          pass
+    def update(self, time_elapsed: float) -> None:
+        pass
 
-     def draw(self, graphics: Graphics) -> None:
+    def draw(self, graphics: Graphics) -> None:
 
-          if not self.current_action:
-               
-               window_x, window_y = graphics.window.get_size()
+        if not self.current_action:
 
-               win_str_size = graphics.get_string_size("You won !", 100)
-               win_str_x = window_x // 2 - win_str_size[0] // 2
-               win_str_y = window_y // 2 - win_str_size[1]
+            window_x, window_y = graphics.window.get_size()
 
-               score_str = f"Score: {self.score}"
-               score_str_size = graphics.get_string_size(score_str, 100)
-               score_str_x = window_x // 2 - score_str_size[0] // 2
-               score_str_y = window_y // 2 - score_str_size[1]
+            win_str_size = graphics.get_string_size("You won !", 100)
+            win_str_x = window_x // 2 - win_str_size[0] // 2
+            win_str_y = window_y // 2 - win_str_size[1]
 
-               username_str_size = graphics.get_string_size(self.string_buffer, 90)
-               username_str_x = window_x // 2 - username_str_size[0] // 2
-               username_str_y = window_y // 2 - username_str_size[1] + win_str_size[1] * 2
+            score_str = f"Score: {self.score}"
+            score_str_size = graphics.get_string_size(score_str, 100)
+            score_str_x = window_x // 2 - score_str_size[0] // 2
+            score_str_y = window_y // 2 - score_str_size[1]
 
-               commands_str = "Escape to quit without saving | Enter to save your name" if self.highscore_manager.qualifies(self.score) else "Escape to quit"
-               commands_str_size = graphics.get_string_size(commands_str, 60)
-               commands_str_x = window_x // 2 - commands_str_size[0] // 2
-               commands_str_y = window_y // 2 - username_str_size[1] + win_str_size[1] * 2 + username_str_size[1] * 2
+            username_str_size = (
+                    graphics.get_string_size(self.string_buffer, 90)
+            )
+            username_str_x = window_x // 2 - username_str_size[0] // 2
+            username_str_y = (
+                    window_y // 2 - username_str_size[1]
+                    + win_str_size[1] * 2
+            )
 
-               graphics.draw_string(win_str_x, window_y // 2 - win_str_y, "You won !", 100, (255, 255, 0))
-               graphics.draw_string(score_str_x, score_str_y, score_str, 100, (255, 255, 255))
-               if self.highscore_manager.qualifies(self.score):
-                   graphics.draw_string(username_str_x, username_str_y, self.string_buffer, 90, (255, 255, 255))
-               else:
-                    test_str = "You are not in the top 10!"
-                    test_str_size = graphics.get_string_size(test_str, 90)
-                    graphics.draw_string(window_x // 2 - test_str_size[0] // 2, window_y // 2 - test_str_size[1] + win_str_size[1] * 2, test_str, 90, (255, 255, 255))
-               graphics.draw_string(commands_str_x, commands_str_y, commands_str, 60, (255, 255, 255))
+            if self.highscore_manager.qualifies(self.score):
+                commands_str = "Escape to quit without saving"
+                commands_str += " | Enter to save your name"
+            else:
+                commands_str = "Escape to quit"
+            commands_str_size = graphics.get_string_size(commands_str, 60)
+            commands_str_x = window_x // 2 - commands_str_size[0] // 2
+            commands_str_y = (
+                    window_y // 2 - username_str_size[1]
+                    + win_str_size[1] * 2
+                    + username_str_size[1] * 2
+            )
+
+            graphics.draw_string(
+                    win_str_x,
+                    window_y // 2 - win_str_y,
+                    "You won !",
+                    100,
+                    white
+            )
+            graphics.draw_string(
+                    score_str_x,
+                    score_str_y,
+                    score_str,
+                    100,
+                    white
+            )
+            if self.highscore_manager.qualifies(self.score):
+                graphics.draw_string(
+                        username_str_x,
+                        username_str_y,
+                        self.string_buffer,
+                        90,
+                        white
+                )
+            else:
+                test_str = "You are not in the top 10!"
+                test_str_size = graphics.get_string_size(test_str, 90)
+                test_str_x = window_x // 2 - test_str_size[0] // 2
+                test_str_y = (
+                        window_y // 2 - test_str_size[1]
+                        + win_str_size[1] * 2
+                )
+                graphics.draw_string(
+                        test_str_x,
+                        test_str_y,
+                        test_str,
+                        90,
+                        white
+                )
+            graphics.draw_string(
+                    commands_str_x,
+                    commands_str_y,
+                    commands_str,
+                    60,
+                    white
+             )
 
 
 class LoseScreen(Screen):
 
-     def __init__(
+    def __init__(
                self,
                score: int,
                highscore_manager
      ) -> None:
 
-          self.score = score
-          self.highscore_manager = highscore_manager
-          self.current_action = None
-          self.string_buffer: str = ""
+        self.score = score
+        self.highscore_manager = highscore_manager
+        self.current_action = None
+        self.string_buffer: str = ""
 
-     def handle_actions(self, action: Any) -> str | None:
+    def handle_actions(self, action: Any) -> str | None:
 
         if action == "KEYDOWN_ESCAPE":
-           return "main_menu"
+            return "main_menu"
         elif action == "KEYDOWN_RETURN" and len(self.string_buffer) > 0:
-             self.highscore_manager.add(self.string_buffer, self.score)
-             return "main_menu"
+            self.highscore_manager.add(self.string_buffer, self.score)
+            return "main_menu"
         elif action == "KEYDOWN_BACKSPACE":
             self.string_buffer = self.string_buffer[:-1]
         elif action.startswith("KEYDOWN_") and len(self.string_buffer) <= 10:
-             self.typing_name(action)
+            self.typing_name(action)
 
-     def typing_name(self, action: Any) -> None:
+    def typing_name(self, action: Any) -> None:
 
-          if action == "KEYDOWN_SPACE":
-               self.string_buffer += " "
-               return
-          letter_pressed = str(action).replace("KEYDOWN_", "")
-          if len(letter_pressed) == 1:
-              self.string_buffer += letter_pressed
+        if action == "KEYDOWN_SPACE":
+            self.string_buffer += " "
+            return
+        letter_pressed = str(action).replace("KEYDOWN_", "")
+        if len(letter_pressed) == 1:
+            self.string_buffer += letter_pressed
 
-     def update(self, time_elapsed: float) -> None:
-          pass
+    def update(self, time_elapsed: float) -> None:
 
-     def draw(self, graphics: Graphics) -> None:
+        pass
+
+    def draw(self, graphics: Graphics) -> None:
 
         window_x, window_y = graphics.window.get_size()
 
@@ -608,34 +703,75 @@ class LoseScreen(Screen):
 
         username_str_size = graphics.get_string_size(self.string_buffer, 90)
         username_str_x = window_x // 2 - username_str_size[0] // 2
-        username_str_y = window_y // 2 - username_str_size[1] + win_str_size[1] * 2
+        username_str_y = (
+                window_y // 2 - username_str_size[1]
+                + win_str_size[1] * 2
+        )
 
-        commands_str = "Escape to quit without saving | Enter to save your name"
+        commands_str = "Escape to quit without saving"
+        commands_str += " | Enter to save your name"
         commands_str_size = graphics.get_string_size(commands_str, 60)
-        commands_str_x = window_x // 2 - commands_str_size[0] // 2
-        commands_str_y = window_y // 2 - username_str_size[1] + win_str_size[1] * 2 + username_str_size[1] * 2
 
-        graphics.draw_string(win_str_x, window_y // 2 - win_str_y, "Game Over...", 100, (255, 255, 0))
-        graphics.draw_string(score_str_x, score_str_y, f"Score: {self.score}", 100, (255, 255, 255))
-        graphics.draw_string(username_str_x, username_str_y, self.string_buffer, 90, (255, 255, 255))
-        graphics.draw_string(commands_str_x, commands_str_y, commands_str, 60, (255, 255, 255))
+        commands_str_x = (
+                window_x // 2
+                - commands_str_size[0] // 2
+        )
+        commands_str_y = (
+                window_y // 2 - username_str_size[1]
+                + win_str_size[1] * 2
+                + username_str_size[1] * 2
+        )
+
+        graphics.draw_string(
+                win_str_x,
+                window_y // 2 - win_str_y,
+                "Game Over...",
+                100,
+                white
+        )
+
+        graphics.draw_string(
+                score_str_x,
+                score_str_y,
+                f"Score: {self.score}",
+                100,
+                white
+        )
+
+        graphics.draw_string(
+                username_str_x,
+                username_str_y,
+                self.string_buffer,
+                90,
+                white
+        )
+
+        graphics.draw_string(
+                commands_str_x,
+                commands_str_y,
+                commands_str,
+                60,
+                white
+        )
 
 
 class InstructionScreen(Screen):
 
     def __init__(self) -> None:
-          super().__init__()
-          self.strings = [
-               "Move up: up_arrow",
-               "Move right: right_arrow",
-               "Move down: down_arrow",
-               "Move left: left_arrow",
-               "Other commands are given in game."
-          ]
+
+        super().__init__()
+        self.strings = [
+             "Move up: up_arrow",
+             "Move right: right_arrow",
+             "Move down: down_arrow",
+             "Move left: left_arrow",
+             "Other commands are given in game."
+        ]
 
     def handle_actions(self, action: Any) -> str | None:
+
         if action == "KEYDOWN_ESCAPE":
-             return "main_menu"
+            return "main_menu"
 
     def update(self, time_elapsed: float) -> None:
         pass
@@ -645,43 +781,68 @@ class InstructionScreen(Screen):
         window_size = graphics.window.get_size()
         for i, string in enumerate(self.strings):
             string_size_x = graphics.get_string_size(string, 30)[0]
-            graphics.draw_string(window_size[0] // 2 - string_size_x // 2, 50 + i * 30, string, 30, (255, 255, 255))
+            graphics.draw_string(
+                    window_size[0] // 2 - string_size_x // 2,
+                    50 + i * 30,
+                    string,
+                    30,
+                    white
+            )
 
 
 class PauseScreen(Screen):
 
-     def __init__(self, game_screen: GameScreen) -> None:
-          super().__init__()
-          self.game_screen = game_screen
-          self.options = [
-               "Resume",
-               "Main Menu"
-          ]
-          self._selected_option = 0
+    def __init__(self, game_screen: GameScreen) -> None:
+        super().__init__()
+        self.game_screen = game_screen
+        self.options = [
+             "Resume",
+             "Main Menu"
+        ]
+        self._selected_option = 0
 
-     def handle_actions(self, action):
-          if action == "KEYDOWN_UP":
-                self._selected_option = (self._selected_option - 1) % len(self.options)
+    def handle_actions(self, action):
+        if action == "KEYDOWN_UP":
+            self._selected_option = (
+                    (self._selected_option - 1)
+                    % len(self.options)
+            )
 
-          elif action == "KEYDOWN_DOWN":
-                self._selected_option = (self._selected_option + 1) % len(self.options)
+        elif action == "KEYDOWN_DOWN":
+            self._selected_option += (
+                    (self._selected_option + 1)
+                    % len(self.options)
+            )
 
-          elif action == "KEYDOWN_RETURN":
-                if self._selected_option == self.options.index("Resume"):
-                    return "resume"  # Transition to the game screen
-                elif self._selected_option == self.options.index("Main Menu"):
-                    return "main_menu"  # Transition to the highscore screen
+        elif action == "KEYDOWN_RETURN":
+            if self._selected_option == self.options.index("Resume"):
+                return "resume"  # Transition to the game screen
+            elif self._selected_option == self.options.index("Main Menu"):
+                return "main_menu"  # Transition to the highscore screen
 
-     def update(self, time_elapsed):
-          return super().update(time_elapsed)
+    def update(self, time_elapsed):
 
-     def draw(self, graphics):
-          self.game_screen.draw_without_moving(graphics)
-          window_size = graphics.window.get_size()
-          for i, string in enumerate(self.options):
-               if self._selected_option == i:
-                   string_size = graphics.get_string_size(f"[{string}]", 30)
-                   graphics.draw_string(window_size[0] // 2 - string_size[0] // 2, window_size[1] // 2 + string_size[1] * i, f"[{string}]", 30, (255, 255, 0))
-               else:
-                   string_size = string_size = graphics.get_string_size(string, 30)
-                   graphics.draw_string(window_size[0] // 2 - string_size[0] // 2, window_size[1] // 2 + string_size[1] * i, string, 30, (255, 255, 255))
+        return super().update(time_elapsed)
+
+    def draw(self, graphics):
+
+        self.game_screen.draw_without_moving(graphics)
+        window_size = graphics.window.get_size()
+        for i, string in enumerate(self.options):
+            if self._selected_option == i:
+                string_size = graphics.get_string_size(f"[{string}]", 30)
+                graphics.draw_string(
+                        window_size[0] // 2 - string_size[0] // 2,
+                        window_size[1] // 2 + string_size[1] * i,
+                        f"[{string}]",
+                        30,
+                        white)
+            else:
+                string_size = graphics.get_string_size(string, 30)
+                graphics.draw_string(
+                        window_size[0] // 2 - string_size[0] // 2,
+                        window_size[1] // 2 + string_size[1] * i,
+                        string,
+                        30,
+                        white
+                )

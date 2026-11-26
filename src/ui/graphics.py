@@ -5,13 +5,14 @@ from src.maze.maze import Cell
 
 Image = pygame.Surface
 Color = tuple[int, int, int] | tuple[int, int, int, int]
+white = (255, 255, 255)
 
 
 class Graphics:
-    """The class that handles the graphics of the application (window, images, drawing pixels)."""
+    """The class that handles the graphics of the application."""
     def __init__(
             self,
-        ) -> None:
+    ) -> None:
         self._window_title: str = "Pac-Man"
         self._window = None
 
@@ -59,13 +60,18 @@ class Graphics:
             width: int,
             height: int,
             transparent: bool = False
-        ) -> pygame.Surface:
+    ) -> pygame.Surface:
         """Create an image: opaque black, or fully transparent."""
         if transparent:
             return pygame.Surface((width, height), pygame.SRCALPHA)
         return pygame.Surface((width, height))
 
-    def put_pixel(self, image: pygame.Surface, x: int, y: int, color: tuple[int, int, int]) -> None:
+    def put_pixel(
+            self,
+            image: pygame.Surface,
+            x: int, y: int,
+            color: tuple[int, int, int]
+    ) -> None:
         image.set_at((x, y), color)
 
     def draw_cell(
@@ -75,21 +81,37 @@ class Graphics:
             cell_size: int,
             x: int,
             y: int
-        ) -> pygame.Surface:
-        """Draw a cell (cell argument) with open/closed walls in a given surface (image argument)"""
+    ) -> pygame.Surface:
+        """Draw a cell with open/closed walls in a given surface"""
 
         if cell.north_wall:
             for px_x in range(cell_size):
-                self.put_pixel(image, px_x + x, 0 + y, (255, 255, 255))
+                self.put_pixel(
+                        image,
+                        px_x + x, 0 + y,
+                        white
+                )
         if cell.east_wall:
             for px_y in range(cell_size):
-                self.put_pixel(image, cell_size - 1 + x, px_y + y, (255, 255, 255))
+                self.put_pixel(
+                        image,
+                        cell_size - 1 + x, px_y + y,
+                        white
+                )
         if cell.south_wall:
             for px_x in range(cell_size):
-                self.put_pixel(image, px_x + x, cell_size - 1 + y, (255, 255, 255))
+                self.put_pixel(
+                        image,
+                        px_x + x, cell_size - 1 + y,
+                        white
+                )
         if cell.west_wall:
             for px_y in range(cell_size):
-                self.put_pixel(image, 0 + x, px_y + y, (255, 255, 255))
+                self.put_pixel(
+                        image,
+                        0 + x, px_y + y,
+                        white
+                )
         return image
 
     def put_image_in_image(
@@ -98,7 +120,7 @@ class Graphics:
             image_src: pygame.Surface,
             x: int,
             y: int
-        ) -> None:
+    ) -> None:
         image_dest.blit(image_src, (x, y))
 
     def put_image(
@@ -114,7 +136,13 @@ class Graphics:
         text_surface = font.render(text, True, (0, 0, 0))
         return text_surface.get_size()
 
-    def draw_string(self, x: int, y: int, text: str, font_size: int, color: tuple[int, int, int]) -> None:
+    def draw_string(
+            self,
+            x: int, y: int,
+            text: str,
+            font_size: int,
+            color: tuple[int, int, int]
+    ) -> None:
         font = pygame.font.Font(None, font_size)
         text_surface = font.render(text, True, color)
         self._window.blit(text_surface, (x, y))
