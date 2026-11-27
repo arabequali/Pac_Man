@@ -1,169 +1,150 @@
+"""Main loop and screen switching."""
+
 import time
 
-from typing import Any
-
 from src.config.models import Config
-
+from src.engine.engine import GameEngine
+from src.scores.highscores import HighscoreManager
 from src.ui.graphics import Graphics
 from src.ui.renderer import Renderer
-from src.ui.screens import GameScreen, WinScreen, LoseScreen, PauseScreen, MainMenuScreen, ExitScreen, InstructionScreen, HighscoreScreen, OptionsScreen
-from src.ui.sprites import SpriteBuilder
+from src.ui.screens import (
+    GameScreen, HighscoreScreen, InstructionScreen, LoseScreen,
+    MainMenuScreen, OptionsScreen, PauseScreen, Screen, WinScreen,
+)
+from src.ui.sprites import SpriteBuilder, SpriteSet
+from src.ui.renderer import MazeLayout
 
-from src.engine.engine import GameEngine
-from src.engine.objects import ObjectSet
-
-from src.scores.highscores import HighscoreManager
-
-
-MAX_DT = 1 / 60
+MAX_DT = 0.1  # longest time step, so a slow frame never jumps the game
+FRAME_TIME = 1 / 60
 
 
 class Application:
-    """The class where the display and the events are managed."""
+    """Owns the window, the screens and the main loop."""
 
-    def __init__(
-            self,
-            config: Config,
-            graphics: Graphics,
-            renderer: Renderer,
-        ) -> None:
-
+    def __init__(self, config: Config, graphics: Graphics,
+                 renderer: Renderer) -> None:
+        """Create the application. The window opens in run()."""
         self._config = config
         self._graphics = graphics
         self._renderer = renderer
-        self._highscore_manager = HighscoreManager(self.config.highscore_filename_path)
-        self._game_engine = None
-        self._running: bool = False
-        self.screens = {
-            "main_menu": MainMenuScreen(),
-            "highscores": HighscoreScreen(self.highscore_manager),
-            "options": OptionsScreen(self.config),
+        self._highscores = HighscoreManager(config.highscore_filename_path)
+        self._highscores.load()
+        self._game: GameScreen | None = None
+        self._running = False
+        self.screens: dict[str, Screen] = {
+            "main_menu": MainMenuScreen(self._highscores),
+            "highscores": HighscoreScreen(self._highscores),
+            "options": OptionsScreen(config),
             "instructions": InstructionScreen(),
-            "game": None,  # GameScreen will be initialized when the game starts
-            "win": None,  # WinScreen will be initialized when the game is won
-            "lose": None,
-            "pause": None,
-            "exit": ExitScreen()
         }
-        self.current_screen_name: str = "main_menu"
-        self._last_time = time.time()
+        self.current_screen_name = "main_menu"
+        self._last_time = time.monotonic()
 
     @property
     def config(self) -> Config:
+        """The game configuration."""
         return self._config
 
     @property
-    def graphics(self) -> Graphics:
-        return self._graphics
+    def current_screen(self) -> Screen:
+        """The screen shown now."""
+        return self.screens[self.current_screen_name]
 
-    @property
-    def renderer(self) -> Renderer:
-        return self._renderer
+    def _time_elapsed(self) -> float:
+        """Seconds since the last call, capped at MAX_DT."""
+        now = time.monotonic()
+        elapsed = now - self._last_time
+        self._last_time = now
+        return min(elapsed, MAX_DT)
 
-    @property
-    def running(self) -> bool:
-        return self._running
+    # ---- screen switching ----------------------------------------------
 
-    @property
-    def highscore_manager(self) -> HighscoreManager:
-        return self._highscore_manager
+    def _level_graphics(self, engine: GameEngine) -> tuple[MazeLayout,
+                                                           SpriteSet]:
+        """Build the maze image and the sprites for the current level."""
+        layout = self._renderer.get_maze_layout(engine.current_level.maze)
+        sprites = SpriteBuilder(self._graphics, layout.cell_size).build()
+        return layout, sprites
 
-    def get_time_elapsed(self) -> float:
-        current_time = time.time()
-        elapsed_time = current_time - self._last_time
-        self._last_time = current_time
-        return elapsed_time
+    def change_screen(self, target: str) -> None:
+        """Go to the screen named `target`, building it if needed.
 
-    def set_running(self, running: bool) -> None:
-        self._running = running
+        Raises:
+            MazeGenerationError: a new level could not be generated.
+        """
+        if target == "exit":
+            self._running = False
+            return
+        if target == "game":
+            engine = GameEngine(self._config)
+            layout, sprites = self._level_graphics(engine)
+            self._game = GameScreen(self._config, engine, layout, sprites)
+            self.screens["game"] = self._game
+        elif target == "level" and self._game is not None:
+            self._game.engine.next_level()
+            self._game.set_level_graphics(
+                *self._level_graphics(self._game.engine))
+            self._last_time = time.monotonic()
+            return
+        elif target == "resume":
+            target = "game"
+        elif target == "pause" and self._game is not None:
+            self.screens["pause"] = PauseScreen(self._game)
+        elif target in ("win", "lose") and self._game is not None:
+            engine = self._game.engine
+            if target == "win":
+                self.screens["win"] = WinScreen(engine.score,
+                                                self._highscores)
+            else:
+                reason = ("Time is up!" if engine.time_is_up()
+                          else "You have no life left.")
+                self.screens["lose"] = LoseScreen(engine.score,
+                                                  self._highscores, reason)
+            self._game = None
+        if target == "main_menu":
+            self._game = None
+            self.screens.pop("game", None)
+            self.screens.pop("pause", None)
+        if target not in self.screens:
+            return
+        self.current_screen_name = target
+        self.current_screen.on_enter()
+        self._last_time = time.monotonic()
 
-    def handle_events(self, actions: Any) -> None:
+    def handle_events(self, actions: list[str]) -> None:
+        """Give each event to the current screen."""
         for action in actions:
             if action == "QUIT":
-                self.set_running(False)
-                continue
+                self._running = False
+                return
+            target = self.current_screen.handle_actions(action)
+            if target is not None:
+                self.change_screen(target)
+                if not self._running:
+                    return
 
-            new_screen = self.screens[
-                self.current_screen_name
-            ].handle_actions(action)
-
-            if new_screen == "game":
-                if self._game_engine is None:
-                    self._game_engine = GameEngine(self.config)
-                else:
-                    self._game_engine.reload_level(self.config)
-
-                maze_width = self._game_engine.current_level.maze.width
-                maze_height = self._game_engine.current_level.maze.height
-
-                maze_layout = self.renderer.get_maze_layout(
-                    (maze_width, maze_height), self._game_engine
-                )
-                sprite_set = SpriteBuilder(
-                    self.graphics, maze_layout.cell_size
-                ).build()
-
-                self.screens["game"] = GameScreen(
-                    self.config, self._game_engine,
-                    maze_layout, sprite_set
-                )
-
-            if new_screen == "pause":
-                self.current_screen_name = "pause"
-                self.screens[self.current_screen_name] = PauseScreen(self.screens["game"])
-
-            if new_screen == "resume":
-                self.current_screen_name = "game"
-                break
-
-        if new_screen is not None and new_screen != "resume":
-            if self.screens["game"]:
-                self.screens["game"]._game_engine.level_number = 1
-
-            self.screens[self.current_screen_name].on_exit()
-            self.current_screen_name = new_screen
-            self.screens[self.current_screen_name].on_enter()
-
-    def draw_current_screen(self) -> None:
-
-        current_screen = self.screens[self.current_screen_name]
-
-        update_result = current_screen.update(self.get_time_elapsed())
-        if update_result == "level":
-            maze_width, maze_height = self._game_engine.current_level.maze.width, self._game_engine.current_level.maze.height
-            maze_layout = self.renderer.get_maze_layout((maze_width, maze_height), self._game_engine)
-            sprite_set = SpriteBuilder(self.graphics, maze_layout.cell_size).build()
-            game_screen: GameScreen = self.screens.get("game")
-            game_screen.set_maze_layout(maze_layout)
-            game_screen.set_sprite_set(sprite_set)
-
-        elif update_result == "win":
-            self.current_screen_name = "win"
-            self.screens[self.current_screen_name] = WinScreen(self._game_engine.current_level.score, self.highscore_manager)
-
-        elif update_result == "lose":
-            self.current_screen_name = "lose"
-            self.screens[self.current_screen_name] = LoseScreen(self._game_engine.current_level.score, self.highscore_manager)
-
-        self.graphics.clear_window((0, 0, 0))  # Clear the window with black color.
-        current_screen.draw(self.graphics)
-        self.graphics.update_window()  # Display the new frame drawn before.
-        
-        if self.current_screen_name == "exit":
-            self.set_running(False)
+    def update_and_draw(self) -> None:
+        """Update the current screen, then draw one frame."""
+        target = self.current_screen.update(self._time_elapsed())
+        if target is not None:
+            self.change_screen(target)
+        self._graphics.clear_window((0, 0, 0))
+        self.current_screen.draw(self._graphics)
+        self._graphics.update_window()
 
     def run(self) -> None:
-        """Run the application."""
-
-        self.graphics.open_window()
-        self.set_running(True)
-        while self.running:
-            #  Handle events
-            actions = self.graphics.get_actions()
-            if len(actions) > 0:
-                self.handle_events(actions)
-
-            self.draw_current_screen()
-            time.sleep(0.001)
-
-        self.graphics.close_window()
+        """Open the window and loop until the player quits."""
+        self._graphics.open_window()
+        self._running = True
+        try:
+            while self._running:
+                start = time.monotonic()
+                self.handle_events(self._graphics.get_actions())
+                if not self._running:
+                    break
+                self.update_and_draw()
+                spare = FRAME_TIME - (time.monotonic() - start)
+                if spare > 0:
+                    time.sleep(spare)
+        finally:
+            self._graphics.close_window()

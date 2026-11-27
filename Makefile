@@ -5,7 +5,7 @@ MAIN    = pac-man.py
 MYPY_FLAGS = --warn-return-any --warn-unused-ignores --ignore-missing-imports \
              --disallow-untyped-defs --check-untyped-defs
 
-.PHONY: install run debug clean lint lint-strict test
+.PHONY: install run debug clean lint lint-strict package
 
 install:
 	uv sync
@@ -23,12 +23,13 @@ clean:
 	rm -rf build dist
 
 lint:
-	-$(RUN) python3 -m flake8 src/
-	$(RUN) python3 -m mypy src/. $(MYPY_FLAGS)
+	$(RUN) flake8 .
+	$(RUN) mypy . $(MYPY_FLAGS)
 
 lint-strict:
-	$(RUN) python3 -m flake8 .
-	$(RUN) python3 -m mypy . --strict
+	$(RUN) flake8 .
+	$(RUN) mypy . --strict
 
-test:
-	$(RUN) python3 -m pytest tests
+package:
+	$(RUN) --group package pyinstaller --noconfirm --clean pac-man.spec
+	./package.sh

@@ -1,124 +1,166 @@
-from src.engine.level import Level
-from src.engine.objects import ObjectSet, GhostLook
-
-from src.maze.generator import MazeGenerator
-from src.maze.maze import Maze, Direction
+"""Game rules: levels, score, lives, power-up, collisions and cheats."""
 
 from src.config.models import Config
+from src.engine.level import Level
+from src.engine.objects import Ghost, GhostLook, ObjectSet, SuperPacGum
+from src.maze.maze import Direction
+
+FLASH_TIME = 2.0  # seconds before the end of the power-up when ghosts flash
 
 
 class GameEngine:
+    """The state of one game, from level 1 to the end."""
 
-    def __init__(self, config: Config):
-        """Initialize the GameEngine with the given level."""
+    def __init__(self, config: Config) -> None:
+        """Start a new game on level 1.
 
-        maze = MazeGenerator(config.level_1_size, seed=config.level_1_seed)
-        self.current_level = Level(Maze(maze.maze), config, 0, config.lives)
-        self.level_number = 1
-        self.object_set = ObjectSet(self.current_level.maze)
-        self.current_level.cell_visited(self.object_set.pacman.x, self.object_set.pacman.y)  # Make the pacman case visited
+        Raises:
+            MazeGenerationError: the maze package failed.
+        """
+        self._config = config
+        self.score: int = 0
+        self.lives: int = config.lives
+        self.power_timer: float = 0.0
+        self.invincible: bool = False
+        self.ghosts_frozen: bool = False
+        self.current_level: Level = Level(config, 1)
 
-    def reload_level(self, config: Config) -> None:
+    # ---- read-only helpers for the interface ----------------------------
 
-        maze = MazeGenerator(config.level_1_size, seed=config.level_1_seed)
-        self.current_level = Level(Maze(maze.maze), config, 0, config.lives)
-        self.object_set = ObjectSet(self.current_level.maze)
+    @property
+    def level_number(self) -> int:
+        """Number of the current level (1 is the first)."""
+        return self.current_level.number
 
-    def is_corner(self, x: int, y: int) -> bool:
-        if x == 0 and (y == 0 or y == len(self.current_level.maze._maze_grid) - 1):
-            return True
-        elif x == len(self.current_level.maze.maze_grid) - 1 and (y == 0 or y == len(self.current_level.maze.maze_grid) - 1):
-            return True
-        return False
+    @property
+    def object_set(self) -> ObjectSet:
+        """Objects of the current level."""
+        return self.current_level.objects
 
-    def start_routines(self, cell_size: int, pac_dir: Direction = None) -> None:
+    @property
+    def is_last_level(self) -> bool:
+        """True on the last level of the game."""
+        return self.level_number >= self._config.level_count
 
-        for ghost in self.object_set.ghosts:
-            ghost.routine(self.object_set.pacman, self.current_level.maze)
+    # ---- levels ---------------------------------------------------------
 
-        self.object_set.pacman.routine(self.current_level.maze, cell_size, pac_dir)  # Pacman routine launched
+    def next_level(self) -> None:
+        """Go to the next level, keeping score and lives.
 
-        if self.object_set.pacman.state == "dead":
-            self.current_level.lives -= 1
+        Raises:
+            MazeGenerationError: the maze package failed.
+        """
+        self.power_timer = 0.0
+        self.current_level = Level(self._config, self.level_number + 1)
 
-        x = self.object_set.pacman.x
-        y = self.object_set.pacman.y
-        if not self.current_level.visited[y][x] and not self.is_corner(x, y):  # Make the pacman case visited and add score
-            self.current_level.cell_visited(x, y)
-            self.current_level.add_pacgum()
-        elif not self.current_level.visited[y][x] and self.is_corner(x, y):
-            self.current_level.cell_visited(x, y)
-            self.current_level.add_super()
-            self.current_level.super_timer = self.current_level.timer
+    # ---- time -----------------------------------------------------------
+
+    def update_timers(self, elapsed: float) -> None:
+        """Advance the countdown, the power-up and the ghost respawns."""
+        self.current_level.timer = max(0.0,
+                                       self.current_level.timer - elapsed)
+        if self.power_timer > 0:
+            self.power_timer = max(0.0, self.power_timer - elapsed)
             for ghost in self.object_set.ghosts:
-                ghost.state = GhostLook.EDIBLE
-
-    def remove_power(self) -> None:
-        self.current_level.super_timer = None
+                if ghost.edible:
+                    ghost.look = (GhostLook.FLASHING
+                                  if self.power_timer <= FLASH_TIME
+                                  else GhostLook.EDIBLE)
+                    if self.power_timer == 0:
+                        ghost.look = GhostLook.NORMAL
         for ghost in self.object_set.ghosts:
-            ghost.state = GhostLook.NORMAL
+            if ghost.look == GhostLook.EATEN:
+                ghost.eaten_timer += elapsed
+                if ghost.eaten_timer >= self._config.ghost_respawn_time:
+                    ghost.look = GhostLook.NORMAL
 
-    def next_level(self, config: Config) -> None:
+    def time_is_up(self) -> bool:
+        """True when the level countdown reached zero."""
+        return self.current_level.timer <= 0
 
-        if self.level_number < config.level_count:
-            new_size = [config.level_1_size[0] + config.level_size_increase * (self.level_number - 1), config.level_1_size[1] + config.level_size_increase * (self.level_number - 1)]
-            self.current_level = Level(Maze(MazeGenerator(new_size).maze), config, self.current_level.score, self.current_level.lives)
-            self.object_set = ObjectSet(self.current_level.maze)
+    def game_over(self) -> bool:
+        """True when no life is left."""
+        return self.lives <= 0
 
-    def timer_substract(self, time_elapsed: int) -> None:
+    # ---- one movement step ---------------------------------------------
 
-        self.current_level.timer -= time_elapsed
+    def step(self, wanted: Direction | None) -> None:
+        """Move every character by one cell, then apply the rules."""
+        objects = self.object_set
+        objects.pacman.routine(self.current_level.maze, wanted)
+        self._eat_pellet()
+        for ghost in objects.ghosts:
+            if self.ghosts_frozen:
+                ghost.begin_step()
+            else:
+                ghost.routine(objects.pacman, self.current_level.maze)
+        self._check_collisions()
 
-    def pacman_died(self) -> None:
+    def _eat_pellet(self) -> None:
+        """Eat the pellet under Pac-Man, if any."""
+        pellet = self.object_set.pellet_at(self.object_set.pacman.position)
+        if pellet is None:
+            return
+        self.score += pellet.eat()
+        if isinstance(pellet, SuperPacGum):
+            self.power_timer = self._config.power_duration
+            for ghost in self.object_set.ghosts:
+                if ghost.look != GhostLook.EATEN:
+                    ghost.look = GhostLook.EDIBLE
 
-        obj_set = self.object_set
-        obj_set.pacman.x, obj_set.pacman.y = obj_set.pacman.startx, obj_set.pacman.starty
+    def _touches(self, ghost: Ghost) -> bool:
+        """True if Pac-Man and the ghost are on the same cell or crossed."""
+        pac = self.object_set.pacman
+        same_cell = ghost.position == pac.position
+        crossed = ((ghost.previous_x, ghost.previous_y) == pac.position
+                   and (pac.previous_x, pac.previous_y) == ghost.position)
+        return same_cell or crossed
 
-        for ghost in obj_set.ghosts:
-            ghost.x, ghost.y = ghost.startx, ghost.starty
-
-        self.current_level.lives -= 1
-        obj_set.pacman.state = "normal"
-
-    def ghost_died(self) -> None:
-
-        pacman = self.object_set.pacman
+    def _check_collisions(self) -> None:
+        """Eat edible ghosts, or lose a life on a normal ghost."""
         for ghost in self.object_set.ghosts:
-            if ghost.x == pacman.x and ghost.y == pacman.y:
-                ghost.state = GhostLook.EATEN
-                self.current_level.add_ghost()
+            if not self._touches(ghost) or ghost.look == GhostLook.EATEN:
+                continue
+            if ghost.edible:
+                ghost.get_eaten()
+                self.score += self._config.points_per_ghosts
+            elif not self.invincible:
+                self._lose_life()
+                return
 
-    
-    def someone_died_in_here(self) -> None:
-        obj_set = self.object_set
-        pacman = obj_set.pacman
+    def _lose_life(self) -> None:
+        """Lose a life; Pac-Man and the ghosts go back to their start."""
+        self.lives -= 1
+        self.object_set.pacman.respawn()
+        self.object_set.pacman.wanted_direction = None
+        for ghost in self.object_set.ghosts:
+            ghost.respawn()
 
-        for ghost in obj_set.ghosts:
+    # ---- cheats (only reachable when cheat_mode is true) ---------------
 
-            # Collision: same destination cell
-            same_cell = (
-                ghost.x == pacman.x
-                and ghost.y == pacman.y
-            )
+    def cheat_skip_level(self) -> None:
+        """Eat every pellet so the level is won at the next step."""
+        self.object_set.eat_all_pellets()
 
-            # Collision: Pac-Man and ghost crossed paths
-            crossed_paths = (
-                ghost.previous_x == pacman.x
-                and ghost.previous_y == pacman.y
-                and pacman.previous_x == ghost.x
-                and pacman.previous_y == ghost.y
-            )
+    def cheat_toggle_invincible(self) -> None:
+        """Ghosts can no longer kill Pac-Man (or can again)."""
+        self.invincible = not self.invincible
 
-            if same_cell or crossed_paths:
+    def cheat_toggle_freeze(self) -> None:
+        """Stop the ghosts (or let them move again)."""
+        self.ghosts_frozen = not self.ghosts_frozen
 
-                if ghost.state == GhostLook.EDIBLE:
-                    ghost.state = GhostLook.EATEN
-                    ghost.x = ghost.startx
-                    ghost.y = ghost.starty
-                    ghost.eaten_timer = 0
-                    self.current_level.add_ghost()
+    def cheat_extra_life(self) -> None:
+        """Add one life."""
+        self.lives += 1
 
-                elif ghost.state != GhostLook.EATEN:
-                    pacman.state = "dead"
-                    self.pacman_died()
-                    return
+    def cheat_power_up(self) -> None:
+        """Make the ghosts edible, as if a super-pacgum was eaten."""
+        self.power_timer = self._config.power_duration
+        for ghost in self.object_set.ghosts:
+            if ghost.look != GhostLook.EATEN:
+                ghost.look = GhostLook.EDIBLE
+
+    def cheat_add_time(self) -> None:
+        """Give 30 more seconds on the countdown."""
+        self.current_level.timer += 30

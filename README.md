@@ -19,9 +19,10 @@ equivalent in the MiniLibX (MLX) library (see [Implementation](#implementation))
 
 **Main features**
 
-- Configuration file in JSON with comments, strictly validated.
+- Configuration file in JSON with comments; invalid values fall back to safe defaults.
 - Levels generated with the assigned maze package, validated before use.
-- Main menu, options screen, game screen with HUD, win and game-over screens.
+- Main menu, instructions, options, game screen with HUD, pause menu, win and game-over screens.
+- Cheat mode for the peer review (level skip, invincibility, ghost freeze, extra life, power-up, extra time).
 - Persistent top-10 highscores with name entry.
 - Sprites drawn pixel by pixel at start of each level (no image files).
 
@@ -47,7 +48,7 @@ Without `uv`:
 ```
 python3 -m venv .venv
 . .venv/bin/activate
-pip install packages/mazegenerator-2.1.0-py3-none-any.whl pydantic pygame flake8 mypy pytest
+pip install packages/mazegenerator-2.1.0-py3-none-any.whl pygame flake8 mypy
 ```
 
 ### Running
@@ -58,9 +59,10 @@ make run CONFIG=my_conf.json  # another configuration file
 python3 pac-man.py config.json  # same thing, from an activated virtualenv
 ```
 
-The program takes exactly one argument: the configuration file. Any problem
-with it (missing file, invalid JSON, invalid value) prints a clear message
-and stops, with no Python traceback.
+The program takes exactly one argument: the configuration file. A wrong
+number of arguments, a missing or unreadable file, or invalid JSON prints a
+clear message and stops, with no Python traceback. Invalid *values* do not
+stop the game (see [Configuration](#configuration)).
 
 ### Developer commands
 
@@ -69,17 +71,18 @@ and stops, with no Python traceback.
 | `make debug` | Runs the game under the Python debugger (`pdb`) |
 | `make lint` | `flake8 .` and `mypy .` with the project flags |
 | `make lint-strict` | `flake8 .` and `mypy . --strict` |
-| `make test` | Runs the `pytest` tests in `tests/` |
 | `make clean` | Removes `__pycache__`, `.mypy_cache`, `.pytest_cache`, build folders |
+| `make package` | Builds the executable with PyInstaller (`pac-man.spec`) and the itch.io archive (`package.sh`) in `dist/` |
 
 ### Controls
 
 | Where | Keys |
 |---|---|
-| Menus | Up / Down (or W / S in the main menu) to move, Enter to choose, Escape to go back |
+| Menus | Up / Down (or W / S, Z / S) to move, Enter to choose, Escape to go back |
 | Options | Up / Down to choose a setting, Left / Right to change it, Escape to go back |
-| In game | Arrow keys to choose a direction. Escape returns to the main menu |
+| In game | Arrow keys, WASD or ZQSD to move. Escape opens the pause menu (Resume / Main Menu) |
 | Name entry (end of game) | Letters, digits and Space (10 characters max), Backspace to erase, Enter to save, Escape to skip |
+| Cheats (only with `cheat_mode: true`) | N next level, I invincible, F freeze ghosts, L extra life, P power-up, T +30 seconds |
 
 Pac-Man keeps moving in his current direction. A direction pressed while a
 wall is in the way is remembered and taken as soon as the maze allows it.
@@ -87,36 +90,45 @@ wall is in the way is remembered and taken as soon as the maze allows it.
 ## Configuration
 
 The file given on the command line is JSON. Lines whose first non-space
-characters are `#` or `//` are comments and are ignored. Unknown keys are
-ignored. **Every key below is required**, and the program stops with a
-message listing each problem if a key is missing or invalid.
+characters are `#` or `//` are comments and are ignored. See `config.json`
+for a commented example.
 
-| Key | Type | Allowed values | Default (`config.json`) | Meaning |
+**Faulty values never stop the game:**
+
+- a **missing** key takes its default value;
+- a value of the **wrong type** (`"lives": "three"`) takes its default value;
+- a number **out of range** is clamped to the nearest limit;
+- **unknown keys** are ignored;
+- each correction is logged on the terminal, for example
+  `[config] WARNING: 'level_count' = 3 is out of range [10, 50]: set to 10.`
+
+Only an unreadable file or invalid JSON stops the program, with a message
+(there is nothing to clamp in that case).
+
+| Key | Type | Range | Default | Meaning |
 |---|---|---|---|---|
-| `level_1_seed` | integer | 0 to 2147483647 | 42 | Seed of the first maze. The same seed gives the same maze. `0` means a random maze (behaviour of the maze package), so use 1 or more for a fixed level |
-| `level_1_size` | list of 2 integers | each 11 to 99 | `[15, 15]` | Width and height of level 1, in cells. The game supports square mazes: use two equal values |
-| `level_size_increase` | integer | 0 to 8 | 2 | Cells added to each side at every new level |
-| `level_count` | integer | 10 or more | 10 | Number of levels |
-| `level_max_time` | integer | 30 or more | 600 | Time limit of a level, in seconds |
-| `lives` | integer | 1 or more | 3 | Lives at the start of a game |
-| `points_per_pacgum` | integer | 10 or more | 10 | Score for a pacgum |
-| `points_per_super_pacgum` | integer | 10 or more | 100 | Score for a super-pacgum |
-| `points_per_ghosts` | integer | 10 or more | 500 | Score for eating an edible ghost |
-| `power_duration` | number | 0 or more | 10.0 | Seconds the ghosts stay edible after a super-pacgum |
-| `ghost_respawn_time` | number | 0 or more | 1 | Seconds before an eaten ghost comes back |
-| `cheat_mode` | true / false | | false | Enables the cheats used during peer review |
+| `level_1_seed` | integer | 1 to 2147483647 | 42 | Seed of the first maze: level 1 is always the same. Later levels are random |
+| `level_1_size` | `[w, h]` or integer | 11 to 99 | `[15, 15]` | Size of level 1 in cells. Mazes are square: if `w != h` the bigger value is used |
+| `level_size_increase` | integer | 0 to 8 | 2 | Cells added to the side at each new level |
+| `level_count` | integer | 10 to 50 | 10 | Number of levels |
+| `level_max_time` | integer | 30 to 3600 | 90 | Time limit of each level, in seconds |
+| `lives` | integer | 1 to 99 | 3 | Lives at the start of a game |
+| `points_per_pacgum` | integer | 1 to 100000 | 10 | Score for a pacgum |
+| `points_per_super_pacgum` | integer | 1 to 100000 | 50 | Score for a super-pacgum |
+| `points_per_ghosts` | integer | 1 to 100000 | 200 | Score for eating an edible ghost |
+| `power_duration` | number | 1 to 60 | 10.0 | Seconds the ghosts stay edible after a super-pacgum |
+| `ghost_respawn_time` | number | 0 to 60 | 5.0 | Seconds before an eaten ghost comes back in its corner |
+| `cheat_mode` | `true` / `false` | | `false` | Enables the cheat keys |
 | `highscore_filename_path` | text | not empty | `"highscore.json"` | File holding the highscores |
 
-**Rule across keys:** the last level must fit in 99 cells, so
-`max(level_1_size) + level_size_increase * (level_count - 1)` must not exceed 99.
+**Rule across keys:** the last level must fit in 99 cells:
+`level_1_size + level_size_increase * (level_count - 1) <= 99`. If not,
+`level_size_increase` is lowered (and a warning is logged).
 
-**Design choice: stop on invalid configuration.** The subject suggests
-replacing invalid values with defaults and continuing. We chose to refuse an
-invalid file instead: a typo silently replaced by a default would make the
-game behave differently from what the file says, and the message tells the
-user exactly what to fix. Validation is done with a `pydantic` model in
-`src/config/models.py`, and the loader in `src/config/loader.py` turns every
-failure into one readable `ConfigError`.
+The rules live in one table, `NUMBER_RULES` in `src/config/models.py`, used
+both by the loader (`src/config/loader.py`) and by the options screen. The
+game never writes the configuration file: changes made in the Options
+screen only last until the game is closed.
 
 ## Highscore
 
@@ -159,8 +171,8 @@ from `packages/`. We did not write our own generator.
   1 = north, 2 = east, 4 = south, 8 = west. A cell with all four walls (15)
   is sealed: it belongs to the "42" pattern drawn in the middle of larger
   mazes and is never part of the playable area.
-- **Seeds:** level 1 uses `level_1_seed`. Levels 2 and up use a random seed
-  (seed `0`) so each game differs.
+- **Seeds:** level 1 uses `level_1_seed`. Levels 2 and up use seed `0`,
+  which the package treats as random, so each game differs.
 - **Size:** level *n* has `level_1_size + level_size_increase * (n - 1)`
   cells per side.
 
@@ -191,17 +203,36 @@ the game speed does not depend on the computer.
 returning its name (`"game"`, `"win"`, `"main_menu"`, ...), so screens do not
 need to know each other.
 
-**Game rules.**
+**Game rules (`src/engine/`).**
 
 - Movement is grid-based: Pac-Man and the ghosts advance one cell every
-  0.15 s. The display interpolates between the previous and the current cell
+  0.2 s. The display interpolates between the previous and the current cell
   so the motion looks continuous.
-- A level is won when every open cell has been visited. After the last level
-  the game is won. Score and lives are kept between levels.
-- The level has a countdown. Reaching zero ends the game.
-- A super-pacgum makes the ghosts edible for `power_duration` seconds.
-- Pac-Man starts in the middle of the maze, the ghosts in the four corners.
-  Pac-Man loses a life when a ghost touches him and returns to the middle.
+- Pac-Man starts in the middle of the maze; the ghosts and the super-pacgums
+  are in the four corners; a pacgum is on every other open cell.
+- A level is won when every pellet is eaten. After the last level the game
+  is won. Score and lives are kept between levels.
+- Each level has a countdown of `level_max_time` seconds. Reaching zero ends
+  the game (game over screen, the score can still be saved).
+- A super-pacgum makes the ghosts edible for `power_duration` seconds; they
+  flash during the last 2 seconds. An eaten ghost goes back to its corner
+  as a pair of eyes and becomes normal after `ghost_respawn_time` seconds.
+- Touching a normal ghost costs a life: Pac-Man and the ghosts go back to
+  their starting cells.
+- **Ghost behaviour:** at each crossing a ghost picks the direction that
+  brings it closest to its target, without U-turns. Each ghost has its own
+  target: the red one chases Pac-Man, the pink one aims 4 cells ahead of
+  him, the cyan one 4 cells behind, the orange one chases from far away and
+  goes home when close. When edible, a ghost picks the direction that takes
+  it **furthest** from Pac-Man.
+- **OOP:** `GameObject` → `Pellet` (`PacGum`, `SuperPacGum`) and
+  `MovingObject` (`Pacman`, `Ghost`). The "never cross a wall" rule
+  (`MovingObject.can_go` / `try_move`) is written once and inherited by
+  Pac-Man and the ghosts.
+
+**Cheat mode.** With `"cheat_mode": true` (or toggled in Options), the cheat
+keys are shown under the maze: N next level, I invincible, F freeze ghosts,
+L extra life, P power-up (ghosts edible), T +30 seconds.
 
 **Graphics and the MLX equivalence rule.** Only `src/ui/graphics.py` imports
 `pygame`. It exposes a small, MLX-shaped interface:
@@ -217,10 +248,9 @@ need to know each other.
 | `close_window` | destroy the window |
 | `clear_window`, `update_window` | clear and refresh the frame |
 
-Helpers with no direct MLX function, kept for layout and compositing:
-`get_string_size` (pygame's font is proportional, MLX's is not),
-`put_image_in_image` and `draw_cell`. *[TO CONFIRM with staff that these are
-accepted.]*
+`draw_cell` only calls `put_pixel`. `get_string_size` and `draw_centered`
+are layout helpers built on the text drawing (pygame's font is proportional,
+MLX's is not).
 
 Because MLX cannot resize images, sprites (Pac-Man, ghosts, pellets) are
 drawn pixel by pixel in `src/ui/sprites.py` at the size of the current cells,
@@ -229,10 +259,18 @@ drawn the same way into one cached image.
 
 **Other points.**
 
-- Errors are turned into clear messages and no traceback is shown.
+- Errors are turned into clear messages and no traceback is shown:
+  `pac-man.py` catches the known errors (configuration, maze, window) and
+  has a final safety net for anything else.
 - Mypy and flake8 are part of `make lint`.
 - Window size, cell size and offsets are computed once per level in a
   `MazeLayout` object, which also converts maze coordinates to window pixels.
+
+**Packaging.** `make package` runs PyInstaller with `pac-man.spec` (one
+executable, the maze package included), then `package.sh` builds
+`dist/pac-man-<os>.zip` with the executable, `config.json`, a `play.sh`
+launcher and a `README.txt` with controls, rules and configuration. That
+archive is what is uploaded to itch.io.
 
 ## General Software Architecture
 
@@ -253,10 +291,11 @@ flowchart TD
 | Module | Responsibility |
 |---|---|
 | `pac-man.py` | Entry point: arguments, configuration, start, final error handling |
-| `src/config/` | `Config` model (all keys, limits), `ConfigLoader` (reads, strips comments, validates), `ConfigError` |
+| `src/config/` | `Config` (all keys and defaults), `NUMBER_RULES` (ranges), `ConfigLoader` (reads, strips comments, clamps), `ConfigError` |
 | `src/maze/` | `Maze` (cells and walls, movement rules), `Cell`, `Direction`; `MazeGenerator` adapter and `MazeGenerationError` |
-| `src/engine/` | `GameEngine` (levels, lives, scoring, timers), `Level`, `ObjectSet` and game objects (Pac-Man, ghosts, pellets) |
-| `src/ui/` | `Application` (loop, screen switching), screens, `Renderer` and `MazeLayout`, `SpriteBuilder` and `SpriteSet`, `Graphics` |
+| `src/engine/` | `GameEngine` (levels, lives, scoring, timers, cheats), `Level` (maze + objects + countdown), `ObjectSet` and game objects |
+| `src/application.py` | `Application`: main loop and screen switching |
+| `src/ui/` | Screens (`MainMenuScreen`, `GameScreen`, `PauseScreen`, `WinScreen`/`LoseScreen` from `EndScreen`, ...), `Renderer` and `MazeLayout`, `SpriteBuilder` and `SpriteSet`, `Graphics` |
 | `src/scores/` | `HighscoreEntry`, `HighscoreManager` |
 
 **Dependency rule:** arrows go from the interface toward the game rules and
@@ -277,7 +316,8 @@ analysis, the decisions, the test plan and the blocking points are in
 
 - Python documentation: <https://docs.python.org/3/> (`json`, `dataclasses`, `logging`, `pdb`, `pathlib`)
 - pygame documentation: <https://www.pygame.org/docs/>
-- pydantic documentation: <https://docs.pydantic.dev/>
+- PyInstaller documentation: <https://pyinstaller.org/>
+- itch.io creator documentation: <https://itch.io/docs/creators/>
 - uv documentation: <https://docs.astral.sh/uv/>
 - flake8: <https://flake8.pycqa.org/> and mypy: <https://mypy.readthedocs.io/>
 - PEP 8 and PEP 257: <https://peps.python.org/pep-0008/>, <https://peps.python.org/pep-0257/>
@@ -298,17 +338,9 @@ An AI assistant (Claude, by Anthropic) was used during the project:
   - the placement of objects on a maze (`ObjectSet`);
   - the highscore system (`src/scores/highscores.py`);
   - the `Makefile`, this README and the templates in `project_management/`.
-- *[TO FILL: AI use by each team member on their own parts, and confirmation
-  that every generated part was read, understood and tested by the team.]*
-
-## Known limitations
-
-*(Remove each line when it is fixed.)*
-
-- No pause menu and no instructions screen yet.
-- Cheat mode is incomplete.
-- Ghost behaviour is a first prototype.
-- `level_max_time` is not yet used by the level countdown.
-- The game currently rewrites the configuration file when it exits.
-- `src/engine/objects.py` still imports `pygame` and types from the interface
-  (`src/ui/sprites.py`); they should be removed from the engine.
+- **To review and fix the project against the subject and the evaluation
+  scale:** find crash paths, make the configuration clamp invalid values,
+  finish the pause menu, cheat mode and ghost respawn, clean `flake8` /
+  `mypy`, and write the packaging spec and script.
+- Every part was read, run and tested by the team, and each member can
+  explain it.

@@ -1,234 +1,116 @@
-import os.path
-from typing import Annotated
+"""Game configuration: every key, its default value and its allowed range."""
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from dataclasses import dataclass, field, fields
+
+MAX_MAZE_SIZE = 99
 
 
 class ConfigError(Exception):
-    """Raised when the configuration file is unusable or invalid."""
+    """Raised when the configuration file cannot be used at all."""
 
 
-SizeLimit = Annotated[int, Field(ge=11, le=99)]
+@dataclass(frozen=True)
+class Rule:
+    """Default value, allowed range and options-screen step of a number."""
+
+    default: int | float
+    minimum: int | float
+    maximum: int | float
+    step: int | float
+    integer: bool = True
 
 
-class Config(BaseModel):
-    """Game configuration. Every field is required and strictly typed."""
+#  Every numeric key of the configuration file.
+NUMBER_RULES: dict[str, Rule] = {
+    "level_1_seed": Rule(42, 1, 2_147_483_647, 1),
+    "level_size_increase": Rule(2, 0, 8, 1),
+    "level_count": Rule(10, 10, 50, 1),
+    "level_max_time": Rule(90, 30, 3600, 5),
+    "lives": Rule(3, 1, 99, 1),
+    "points_per_pacgum": Rule(10, 1, 100_000, 10),
+    "points_per_super_pacgum": Rule(50, 1, 100_000, 10),
+    "points_per_ghosts": Rule(200, 1, 100_000, 10),
+    "power_duration": Rule(10.0, 1.0, 60.0, 0.5, integer=False),
+    "ghost_respawn_time": Rule(5.0, 0.0, 60.0, 0.5, integer=False),
+}
 
-    model_config = ConfigDict(strict=True, extra="ignore")
+#  Width and height of the first level (the game uses square mazes).
+SIZE_RULE = Rule(15, 11, MAX_MAZE_SIZE, 2)
 
-    level_1_seed: int = Field(ge=0, le=2147483647)
-    level_1_size: list[SizeLimit] = Field(min_length=2, max_length=2)
-    level_size_increase: int = Field(ge=0, le=8)
-    level_count: int = Field(ge=10)
-    level_max_time: int = Field(ge=30)
+DEFAULT_HIGHSCORE_FILE = "highscore.json"
 
-    lives: int = Field(ge=1)
 
-    points_per_pacgum: int = Field(ge=10)
-    points_per_super_pacgum: int = Field(ge=10)
-    points_per_ghosts: int = Field(ge=10)
+@dataclass
+class Config:
+    """Validated game configuration. Every value is inside its range."""
 
-    power_duration: float = Field(ge=0.0, allow_inf_nan=False)
-    ghost_respawn_time: float = Field(ge=0.0, allow_inf_nan=False)
+    level_1_seed: int = 42
+    level_1_size: list[int] = field(default_factory=lambda: [15, 15])
+    level_size_increase: int = 2
+    level_count: int = 10
+    level_max_time: int = 90
+    lives: int = 3
+    points_per_pacgum: int = 10
+    points_per_super_pacgum: int = 50
+    points_per_ghosts: int = 200
+    power_duration: float = 10.0
+    ghost_respawn_time: float = 5.0
+    cheat_mode: bool = False
+    highscore_filename_path: str = DEFAULT_HIGHSCORE_FILE
 
-    cheat_mode: bool
-    highscore_filename_path: str = Field(min_length=1)
+    def last_level_size(self) -> int:
+        """Return the side of the biggest (last) maze, in cells."""
+        return (self.level_1_size[0]
+                + self.level_size_increase * (self.level_count - 1))
 
-    @model_validator(mode="after")
-    def _check_last_level_size(self) -> "Config":
-        """Reject configs whose last level would exceed the max size."""
+    def fits(self) -> bool:
+        """Tell whether the last level stays within MAX_MAZE_SIZE."""
+        return self.last_level_size() <= MAX_MAZE_SIZE
 
-        biggest = (max(self.level_1_size)
-                   + self.level_size_increase * (self.level_count - 1))
+    def level_size(self, level_number: int) -> list[int]:
+        """Return [width, height] of a level (level 1 is the first)."""
+        side = (self.level_1_size[0]
+                + self.level_size_increase * (level_number - 1))
+        return [side, side]
 
-        if biggest > 99:
-            raise ValueError(
-                f"last level would reach size {biggest} (maximum is 99)"
-            )
+    def adjustable_keys(self) -> list[str]:
+        """Keys the options screen can change, in file order."""
+        return [f.name for f in fields(self)
+                if f.name != "highscore_filename_path"]
 
-        return self
+    def value_text(self, name: str) -> str:
+        """Return a key's value as text, for the options screen."""
+        value = getattr(self, name)
+        if name == "level_1_size":
+            return f"{value[0]} x {value[1]}"
+        return str(value)
 
-    def change_level_1_seed(
-            self,
-            increment: bool | None = None,
-            value: int | None = None
-    ) -> None:
-        """Changes the level_1_seed.
-        If value is not None, it changes the level_1_seed to value.
+    def adjust(self, name: str, increase: bool) -> None:
+        """Change one key by one step, staying in its allowed range.
 
-        else:
-        It adds 1 if increment is True, and remove 1 if decrement is True.
-        If the value is already 0, it cannot decrement.
-        If the value is already 2147483647, it cannot increment."""
-
-        if value:
-            self.level_1_seed = value
-            return None
-
-        if increment and self.level_1_seed < 2147483647:
-            self.level_1_seed += 1
-        elif not increment and self.level_1_seed > 0:
-            self.level_1_seed -= 1
-
-    def change_level_1_size(
-            self,
-            increment: bool | None = None,
-            value: int | None = None
-    ) -> None:
-        """blabla"""
-
-        if value and (11 <= value <= 99):
-            self.level_1_size = [value, value]
-            return None
-
-        if increment and self.level_1_size[0] < 99:
-            self.level_1_size[0] +=2
-            self.level_1_size[1] += 2
-        elif not increment and self.level_1_size[0] > 11:
-            self.level_1_size[0] -= 2
-            self.level_1_size[1] -= 2
-
-    def change_level_size_increase(
-            self,
-            increment: bool | None = None,
-            value: int | None = None
-    ) -> None:
-
-        if value and (0 <= value <= 10):
-            self.level_size_increase = value
-            return None
-
-        if increment and (max(self.level_1_size) + (self.level_size_increase + 2) * (self.level_count - 1)) <= 99:
-            self.level_size_increase += 2
-        elif not increment and self.level_size_increase > 0:
-            self.level_size_increase -= 2
-
-    def change_level_count(
-            self,
-            increment: bool | None = None,
-            value: int | None = None
-    ) -> None:
-
-        if value and (value >= 10):
-            self.level_count = value
-            return None
-
-        if increment:
-            self.level_count += 1
-        elif not increment and self.level_count > 10:
-            self.level_count -= 1
-
-    def change_level_max_time(
-            self,
-            increment: bool | None = None,
-            value: int | None = None
-    ) -> None:
-
-        if value and (value >= 30):
-            self.level_max_time = value
-            return None
-
-        if increment:
-            self.level_max_time += 5
-        elif not increment and self.level_max_time > 30:
-            self.level_max_time -= 5
-
-    def change_lives(
-            self,
-            increment: bool | None = None,
-            value: int | None = None
-    ) -> None:
-
-        if value and value >= 1:
-            self.lives = value
-
-        if increment:
-            self.lives += 1
-        elif not increment and self.lives > 1:
-            self.lives -= 1
-
-    def change_points_per_pacgum(
-            self,
-            increment: bool | None = None,
-            value: int | None = None
-    ) -> None:
-
-        if value and value >= 10:
-            self.points_per_pacgum = value
-
-        if increment:
-            self.points_per_pacgum += 10
-        elif not increment and self.points_per_pacgum > 10:
-            self.points_per_pacgum -= 10
-
-    def change_points_per_super_pacgum(
-            self,
-            increment: bool = None,
-            value: int | None = None
-    ) -> None:
-
-        if value and value >= 10:
-            self.points_per_super_pacgum = value
-
-        if increment:
-            self.points_per_super_pacgum += 10
-        elif not increment and self.points_per_super_pacgum > 10:
-            self.points_per_super_pacgum -= 10
-
-    def change_points_per_ghosts(
-            self,
-            increment: bool | None = None,
-            value: int | None = None
-    ) -> None:
-
-        if value and value >= 10:
-            self.points_per_ghosts = value
-            return None
-
-        if increment:
-            self.points_per_ghosts += 10
-        elif not increment and self.points_per_ghosts > 10:
-            self.points_per_ghosts -= 10
-
-    def change_power_duration(
-            self,
-            increment: bool | None = None,
-            value: int | None = None
-    ) -> None:
-
-        if value and value >= 0:
-            self.power_duration = value
-            return None
-
-        if increment:
-            self.power_duration += 0.5
-        elif not increment and self.power_duration > 0:
-            self.power_duration -= 0.5
-
-    def change_ghost_respawn_time(
-            self,
-            increment: bool | None = None,
-            value: int | None = None
-    ) -> None:
-
-        if value and value >= 0:
-            self.ghost_respawn_time = value
-
-        if increment:
-            self.ghost_respawn_time += 0.5
-        elif not increment and self.ghost_respawn_time > 0:
-            self.ghost_respawn_time -= 0.5
-
-    def change_cheat_mode(self) -> None:
-
-        self.cheat_mode = not self.cheat_mode
-
-    def change_highscore_filename_path(
-            self,
-            value: str
-    ) -> str | None:
-
-        if len(value) >= 1 and os.path.isfile(value):
-            self.highscore_filename_path = value
-            return None
-        return "Invalid file name."
+        Args:
+            name: the key to change.
+            increase: True to go up, False to go down.
+        """
+        if name == "cheat_mode":
+            self.cheat_mode = not self.cheat_mode
+            return
+        if name == "level_1_size":
+            size_rule = SIZE_RULE
+            old_size = list(self.level_1_size)
+            side = self.level_1_size[0] + (size_rule.step if increase
+                                           else -size_rule.step)
+            side = int(min(max(side, size_rule.minimum), size_rule.maximum))
+            self.level_1_size = [side, side]
+            if not self.fits():
+                self.level_1_size = old_size
+            return
+        rule = NUMBER_RULES.get(name)
+        if rule is None:
+            return
+        old = getattr(self, name)
+        new = old + (rule.step if increase else -rule.step)
+        new = min(max(new, rule.minimum), rule.maximum)
+        setattr(self, name, int(new) if rule.integer else float(new))
+        if not self.fits():
+            setattr(self, name, old)

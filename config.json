@@ -1,15 +1,26 @@
+# Pac-Man configuration file.
+# Lines starting with # (or //) are comments.
+# Missing or invalid values are replaced by their default (see README).
 {
+    # Seed of the first maze: level 1 is always the same.
     "level_1_seed": 42,
+    # Width and height of level 1 (square maze, 11 to 99).
     "level_1_size": [15, 15],
+    # Cells added to the side of the maze at each new level.
     "level_size_increase": 2,
-    "level_max_time": 600,
+    # Number of levels (10 or more).
     "level_count": 10,
+    # Time limit of each level, in seconds.
+    "level_max_time": 90,
     "lives": 3,
     "points_per_pacgum": 10,
-    "points_per_super_pacgum": 100,
-    "points_per_ghosts": 500,
+    "points_per_super_pacgum": 50,
+    "points_per_ghosts": 200,
+    # Seconds the ghosts stay edible after a super-pacgum.
     "power_duration": 10.0,
-    "ghost_respawn_time": 1,
+    # Seconds before an eaten ghost comes back in its corner.
+    "ghost_respawn_time": 5.0,
+    # Cheats for the peer review (keys shown in game and in Instructions).
     "cheat_mode": false,
     "highscore_filename_path": "highscore.json"
 }

@@ -2,23 +2,22 @@
 
 SpriteBuilder knows the geometry (circles, wedges, ghost skirt) and writes
 pixels through Graphics. SpriteSet is the finished collection that the
-renderer looks images up in. Nothing here imports pygame.
+renderer looks images up in. Nothing here imports pygame directly.
 """
 
 import math
-import pygame
 from collections.abc import Callable
 from dataclasses import dataclass
-from enum import Enum
 
+from src.engine.objects import GhostColor, GhostLook
 from src.maze.maze import Direction
-from src.ui.graphics import Color, Graphics
+from src.ui.graphics import Color, Graphics, Image
 
 MIN_SPRITE_SIZE = 3
-MAX_SPRITE_SIZE = 64          #  bigger cells are served by a centred sprite
-MOUTH_HALF_ANGLE = 40.0       #  degrees on each side of the facing direction
+MAX_SPRITE_SIZE = 64          # bigger cells are served by a centred sprite
+MOUTH_HALF_ANGLE = 40.0       # degrees on each side of the facing direction
 
-#  Direction -> (x, y) step, y grows downwards like on the screen.
+# Direction -> (x, y) step, y grows downwards like on the screen.
 _VECTOR: dict[Direction, tuple[int, int]] = {
     Direction.NORTH: (0, -1),
     Direction.EAST: (1, 0),
@@ -33,24 +32,6 @@ EYE_BLUE: Color = (33, 33, 222, 255)
 SCARED_BLUE: Color = (33, 33, 222, 255)
 SCARED_FACE: Color = (255, 200, 170, 255)
 FLASH_FACE: Color = (222, 33, 33, 255)
-
-
-class GhostColor(Enum):
-    """Which ghost (a ghost keeps its colour when it is not edible)."""
-
-    RED = (255, 0, 0, 255)
-    PINK = (255, 184, 255, 255)
-    CYAN = (0, 255, 255, 255)
-    ORANGE = (255, 184, 82, 255)
-
-
-class GhostLook(Enum):
-    """How a ghost is drawn."""
-
-    NORMAL = "normal"      # coloured body, eyes look where it goes
-    EDIBLE = "edible"      # blue, scared face
-    FLASHING = "flashing"  # white, power-up about to end
-    EATEN = "eaten"        # only the eyes, going back to its corner
 
 
 def _ghost_key(
@@ -71,12 +52,12 @@ class SpriteSet:
     """All the images for one cell size. Plain storage with lookups."""
 
     size: int
-    pacman: dict[tuple[Direction, bool], pygame.image]
-    ghosts: dict[tuple[GhostColor, GhostLook, Direction], pygame.image]
-    pacgum: pygame.image
-    super_pacgum: pygame.image
+    pacman: dict[tuple[Direction, bool], Image]
+    ghosts: dict[tuple[GhostColor, GhostLook, Direction], Image]
+    pacgum: Image
+    super_pacgum: Image
 
-    def get_pacman(self, facing: Direction, mouth_open: bool) -> pygame.image:
+    def get_pacman(self, facing: Direction, mouth_open: bool) -> Image:
         """Return Pac-Man looking toward `facing`."""
         return self.pacman[(facing, mouth_open)]
 
@@ -85,7 +66,7 @@ class SpriteSet:
             color: GhostColor,
             look: GhostLook,
             facing: Direction
-    ) -> pygame.image:
+    ) -> Image:
         """Return a ghost image for a colour, a look and a direction."""
         return self.ghosts[_ghost_key(color, look, facing)]
 
@@ -119,7 +100,8 @@ class SpriteBuilder:
             for facing in _VECTOR
             for mouth_open in (True, False)
         }
-        ghosts: dict[tuple[GhostColor, GhostLook, Direction], pygame.image] = {}
+        ghosts: dict[tuple[GhostColor, GhostLook, Direction], Image]
+        ghosts = {}
         for color in GhostColor:
             for look in GhostLook:
                 for facing in _VECTOR:
@@ -130,9 +112,9 @@ class SpriteBuilder:
             self._size, pacman, ghosts, self.pacgum(), self.super_pacgum()
         )
 
-    # ---- one method per kind of pygame.image ----------------------------------
+    # ---- one method per kind of image ----------------------------------
 
-    def pacman(self, facing: Direction, mouth_open: bool) -> pygame.image:
+    def pacman(self, facing: Direction, mouth_open: bool) -> Image:
         """A yellow disc, with a wedge removed when the mouth is open."""
         radius = 0.42 * self._size
         fx, fy = _VECTOR[facing]
@@ -151,14 +133,14 @@ class SpriteBuilder:
         self._paint(image, inside, YELLOW)
         return image
 
-    def pacgum(self) -> pygame.image:
+    def pacgum(self) -> Image:
         """A small pellet."""
         image = self._new_image()
         self._paint(image, self._disc(0, 0, max(0.12 * self._size, 0.8)),
                     PELLET)
         return image
 
-    def super_pacgum(self) -> pygame.image:
+    def super_pacgum(self) -> Image:
         """A large pellet (power-up)."""
         image = self._new_image()
         self._paint(image, self._disc(0, 0, max(0.28 * self._size, 1.5)),
@@ -170,7 +152,7 @@ class SpriteBuilder:
             color: GhostColor,
             look: GhostLook,
             facing: Direction
-    ) -> pygame.image:
+    ) -> Image:
         """A ghost: round head, wavy skirt, and eyes or a scared face."""
         size = self._size
         radius = 0.38 * size
@@ -217,14 +199,14 @@ class SpriteBuilder:
 
     # ---- small drawing helpers ------------------------------------------
 
-    def _new_image(self) -> pygame.image:
+    def _new_image(self) -> Image:
         """A fully transparent square image."""
         return self._graphics.new_image(self._size, self._size,
                                         transparent=True)
 
     def _paint(
             self,
-            image: pygame.image,
+            image: Image,
             inside: Callable[[float, float], bool],
             color: Color
     ) -> None:
