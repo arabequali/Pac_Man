@@ -14,7 +14,7 @@ cat > "$OUT/play.sh" <<'LAUNCHER'
 #!/bin/sh
 # Start the game with the bundled configuration.
 cd "$(dirname "$0")"
-./pac-man config.json
+./pac-man/pacman config.json
 LAUNCHER
 chmod +x "$OUT/play.sh" "$OUT/pac-man"
 
